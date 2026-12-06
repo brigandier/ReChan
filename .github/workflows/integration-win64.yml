@@ -1,0 +1,75 @@
+name: ReChan 1.0.3 experimental Windows package
+
+on:
+  push:
+    branches:
+      - integration/upstream-v1.0.3
+    paths:
+      - .github/workflows/integration-win64.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-package:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Checkout integration
+        uses: actions/checkout@v4
+
+      - name: Configure MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Download Premake 5.0.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/premake/premake-core/releases/download/v5.0.0/premake-5.0.0-windows.zip'
+          $archive = Join-Path $env:RUNNER_TEMP 'premake.zip'
+          $folder = Join-Path $env:RUNNER_TEMP 'premake'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($digest -ne '15e63506eed5dfd526b96c8e957a7feff2be6cfe70f46e353bfe4813b82e2fdc') {
+            throw 'Premake archive SHA256 mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $folder
+          "$folder" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Generate and compile Windows Release x64
+        shell: pwsh
+        run: |
+          premake5 --tests vs2022
+          if ($LASTEXITCODE -ne 0) { throw 'Premake generation failed' }
+          msbuild build/rechan.sln -m -p:Configuration=Release -p:Platform=x64 -verbosity:minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Release compilation failed' }
+          if (-not (Test-Path bin/rechan.exe)) { throw 'Windows executable is missing' }
+
+      - name: Check version and localization
+        shell: pwsh
+        run: |
+          & scripts/verify-win-version.ps1
+          python scripts/validate-localization.py
+          if ($LASTEXITCODE -ne 0) { throw 'Localization validation failed' }
+          python -m unittest discover -s tests -p test_localization.py
+          if ($LASTEXITCODE -ne 0) { throw 'Catalog regression tests failed' }
+          python -m unittest discover -s tests -p test_localization_hashes.py
+          if ($LASTEXITCODE -ne 0) { throw 'Localization hash tests failed' }
+
+      - name: Package experimental build
+        shell: pwsh
+        run: |
+          & scripts/pack-win64.ps1 -Root . -Experimental
+          if (-not (Test-Path shipping/rechan-win64-experimental.zip)) {
+            throw 'Experimental archive is missing'
+          }
+          Get-FileHash shipping/rechan-win64-experimental.zip -Algorithm SHA256
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: rechan-v1.0.3-brazilian-win64
+          path: shipping/rechan-win64-experimental.zip
+          if-no-files-found: error
+          retention-days: 7
