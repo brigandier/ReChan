@@ -30,20 +30,39 @@ if errorlevel 1 (
     goto :failed
 )
 
-if exist "%REVIEW%" (
-    echo The integration worktree already exists: "%REVIEW%"
-    echo The existing directory was not modified. Review or remove it manually.
-    goto :failed
-)
-
 echo Fetching the integration branch without changing the current checkout...
 git -C "%SOURCE%" fetch --no-tags origin "refs/heads/%BRANCH%:refs/remotes/origin/%BRANCH%"
 if errorlevel 1 goto :failed
 
+if exist "%REVIEW%" goto :existing
+
 echo Preparing an isolated worktree...
 git -C "%SOURCE%" worktree add --detach "%REVIEW%" "refs/remotes/origin/%BRANCH%"
 if errorlevel 1 goto :failed
+goto :build
 
+:existing
+echo Reusing the existing integration worktree...
+for /f "delims=" %%C in ('git -C "%SOURCE%" rev-parse --path-format=absolute --git-common-dir 2^>nul') do set "COMMON_SOURCE=%%C"
+for /f "delims=" %%C in ('git -C "%REVIEW%" rev-parse --path-format=absolute --git-common-dir 2^>nul') do set "COMMON_REVIEW=%%C"
+if not defined COMMON_SOURCE goto :failed
+if not defined COMMON_REVIEW goto :failed
+if /I not "%COMMON_SOURCE%"=="%COMMON_REVIEW%" (
+    echo The existing review directory does not belong to the original repository.
+    goto :failed
+)
+
+set "DIRTY="
+for /f "delims=" %%D in ('git -C "%REVIEW%" status --porcelain 2^>nul') do set "DIRTY=1"
+if defined DIRTY (
+    echo There are local changes in the review directory. Nothing was overwritten.
+    goto :failed
+)
+
+git -C "%REVIEW%" switch --detach --quiet "refs/remotes/origin/%BRANCH%"
+if errorlevel 1 goto :failed
+
+:build
 if not exist "%REVIEW%\scripts\build-integration-win64.ps1" (
     echo The integration build script is missing from the worktree.
     goto :failed
@@ -63,7 +82,7 @@ exit /b 0
 
 :failed
 echo.
-echo The build procedure stopped. Existing project files were not overwritten.
-echo Review the message above before retrying.
+echo The build procedure stopped. Review the error above before retrying.
+echo The original project checkout was not modified.
 pause
 exit /b 1
