@@ -41,9 +41,32 @@ try {
     else {
         $PremakePath = Join-Path $Root 'premake5.exe'
         if (-not (Test-Path -LiteralPath $PremakePath)) {
-            throw 'Premake 5 is required in PATH or at the repository root.'
+            $ToolDir = Join-Path $Root 'build\tools\premake-5.0.0'
+            $PremakePath = Join-Path $ToolDir 'premake5.exe'
+            if (-not (Test-Path -LiteralPath $PremakePath)) {
+                New-Item -ItemType Directory -Force -Path $ToolDir | Out-Null
+                $Archive = Join-Path $ToolDir 'premake-5.0.0-windows.zip'
+                $Url = 'https://github.com/premake/premake-core/releases/download/v5.0.0/premake-5.0.0-windows.zip'
+                $ExpectedHash = '15e63506eed5dfd526b96c8e957a7feff2be6cfe70f46e353bfe4813b82e2fdc'
+                Write-Host 'Downloading Premake 5.0.0 from the official release...'
+                try {
+                    Invoke-WebRequest -Uri $Url -OutFile $Archive -UseBasicParsing
+                    $ActualHash = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
+                    if ($ActualHash -ne $ExpectedHash) {
+                        throw 'Premake download failed SHA256 verification.'
+                    }
+                    Expand-Archive -LiteralPath $Archive -DestinationPath $ToolDir -Force
+                }
+                finally {
+                    Remove-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue
+                }
+                if (-not (Test-Path -LiteralPath $PremakePath)) {
+                    throw 'Premake executable was not found in the verified release archive.'
+                }
+            }
         }
     }
+    Write-Host "Using Premake: $PremakePath"
 
     $MSBuild = Get-Command MSBuild.exe -ErrorAction SilentlyContinue
     if ($MSBuild) {
