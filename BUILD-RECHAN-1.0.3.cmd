@@ -37,7 +37,9 @@ if errorlevel 1 goto :failed
 if exist "%REVIEW%" goto :existing
 
 echo Preparing an isolated worktree...
-git -C "%SOURCE%" worktree add --detach "%REVIEW%" "refs/remotes/origin/%BRANCH%"
+rem A missing review directory may still have a stale registration in the repository.
+rem Force is restricted to this absent review path; locked worktrees remain protected.
+git -C "%SOURCE%" worktree add --force --detach "%REVIEW%" "refs/remotes/origin/%BRANCH%"
 if errorlevel 1 goto :failed
 goto :build
 
